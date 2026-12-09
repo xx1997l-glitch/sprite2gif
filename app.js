@@ -1230,7 +1230,7 @@
           if (blob) {
             const base = sanitizeFileName(els.splitExportNameInput.value, splitState.fileName || 'gif-frames');
             const num = String(frame.index).padStart(3, '0');
-            triggerDownload(blob, `${base}_frame_${num}.png`);
+            triggerDownload(blob, `${base}_${num}.png`);
           }
         }, 'image/png');
       });
@@ -1312,11 +1312,11 @@
     const selected = splitState.frames.filter((f) => f.selected);
     if (selected.length === 0) return;
     renderSplitSheetPreview();
-    const base = sanitizeFileName(els.splitExportNameInput.value, splitState.fileName || 'gif-frames');
+    const base = sanitizeFileName(els.splitExportNameInput.value, splitState.fileName || 'spritesheet');
     els.splitSheetCanvas.toBlob((blob) => {
       if (blob) {
-        triggerDownload(blob, `${base}_spritesheet_${selected.length}f.png`);
-        showToast('序列帧大图 PNG 导出成功！', 2400);
+        triggerDownload(blob, `${base}.png`);
+        showToast(`已导出 ${base}.png`, 2400);
       } else {
         showToast('导出失败：拼图尺寸过大超出浏览器画布限制，请尝试减少帧数或改用自动网格', 3600);
       }
@@ -1339,13 +1339,13 @@
         const buf = new Uint8Array(await blob.arrayBuffer());
         const num = String(i + 1).padStart(3, '0');
         files.push({
-          name: `${base}_frame_${num}.png`,
+          name: `${base}_${num}.png`,
           data: buf,
         });
       }
       const zipBlob = window.SimpleGifDecoder.createZipBlob(files);
-      triggerDownload(zipBlob, `${base}_frames_${selected.length}f.zip`);
-      showToast('逐帧 PNG 压缩包导出成功！', 2500);
+      triggerDownload(zipBlob, `${base}.zip`);
+      showToast(`已导出 ${base}.zip`, 2500);
     } catch (err) {
       console.error(err);
       showToast('ZIP 打包失败：' + err.message, 3200);
