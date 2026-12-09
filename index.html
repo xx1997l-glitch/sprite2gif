@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sprite2GIF · 序列帧动图 & GIF 拆帧工具</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 顶部导航栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">▶</div>
+      <div class="brand-text">
+        <h1>Sprite2GIF</h1>
+        <span>自动序列帧动图 & GIF 拆帧工具</span>
+      </div>
+    </div>
+
+    <!-- 双功能模式切换 -->
+    <nav class="mode-tabs" id="appModeTabs">
+      <button class="mode-tab active" data-view="sprite">🎞️ 序列帧 → 动图</button>
+      <button class="mode-tab" data-view="split">✂️ GIF 拆帧 & 拼图</button>
+    </nav>
+
+    <!-- 序列帧模式操作区 -->
+    <div class="topbar-actions" id="spriteTopActions">
+      <label class="btn btn-secondary" for="fileInput">
+        <span>📁 打开序列帧图</span>
+        <input type="file" id="fileInput" accept="image/*" hidden />
+      </label>
+      <button class="btn btn-secondary" id="loadSampleBtn" title="加载示例角色序列帧图">
+        ✨ 示例图
+      </button>
+      <div class="divider"></div>
+      <button class="btn btn-primary" id="exportGifBtn" disabled>
+        ⬇ 导出 GIF
+      </button>
+      <button class="btn btn-outline" id="exportWebmBtn" disabled>
+        🎬 WebM
+      </button>
+    </div>
+
+    <!-- GIF 拆帧模式操作区 -->
+    <div class="topbar-actions" id="splitTopActions" hidden>
+      <label class="btn btn-secondary" for="gifFileInput">
+        <span>📂 打开 GIF 文件</span>
+        <input type="file" id="gifFileInput" accept="image/gif,.gif" hidden />
+      </label>
+      <div class="divider"></div>
+      <button class="btn btn-primary" id="exportSheetPngBtn" disabled>
+        🧩 导出序列帧图
+      </button>
+      <button class="btn btn-outline" id="exportFramesZipBtn" disabled>
+        📦 打包逐帧 ZIP
+      </button>
+    </div>
+  </header>
+
+  <!-- 视图 1：序列帧 → 动图 -->
+  <main class="workspace" id="spriteView">
+    <!-- 左侧：原图切分视图 + 时间轴 -->
+    <section class="left-pane">
+      <div class="panel sheet-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>原图与切分框</span>
+            <span class="badge" id="imageMetaBadge">未加载图片</span>
+          </div>
+          <div class="panel-tools">
+            <label class="toggle-inline">
+              <input type="checkbox" id="showBoxesToggle" checked />
+              <span>显示切分框</span>
+            </label>
+            <button class="btn-xs" id="redetectBtn" disabled>重新自动识别</button>
+          </div>
+        </div>
+
+        <div class="sheet-stage checkerboard" id="dropZone">
+          <div class="empty-hint" id="emptyHint">
+            <div class="empty-icon">🎞️</div>
+            <p class="empty-title">拖拽序列帧图片到这里，或点击下方按钮打开</p>
+            <p class="empty-sub">支持 PNG / WebP / JPG（拖入 GIF 将自动进入拆帧模式），也支持 <code>Ctrl + V</code> 粘贴</p>
+            <label class="btn btn-primary" for="fileInput">📁 打开序列帧图</label>
+          </div>
+          <canvas id="sheetCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="panel timeline-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>帧序列时间轴</span>
+            <span class="badge" id="frameCountBadge">0 帧</span>
+          </div>
+          <div class="panel-tools">
+            <span class="hint-text">支持拖拽排序 · 点击跳转 · 右键禁用</span>
+            <button class="btn-xs" id="enableAllBtn" disabled>全部启用</button>
+            <button class="btn-xs" id="reverseOrderBtn" disabled>反转顺序</button>
+          </div>
+        </div>
+        <div class="timeline-strip" id="timelineStrip">
+          <div class="timeline-empty">切分后的每一帧将显示在这里</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧：动画预览 + 参数控制 -->
+    <aside class="right-pane">
+      <div class="panel preview-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>动图预览</span>
+            <span class="badge" id="playStatusBadge">0 / 0</span>
+          </div>
+          <div class="bg-switcher" title="切换预览背景">
+            <button class="bg-dot active" data-bg="checker" title="透明棋盘格"></button>
+            <button class="bg-dot" data-bg="dark" title="深色背景"></button>
+            <button class="bg-dot" data-bg="light" title="浅色背景"></button>
+            <button class="bg-dot" data-bg="green" title="绿幕背景"></button>
+          </div>
+        </div>
+
+        <div class="preview-stage checkerboard" id="previewStage">
+          <canvas id="previewCanvas" width="320" height="240"></canvas>
+        </div>
+
+        <div class="player-bar">
+          <div class="player-buttons">
+            <button class="icon-btn" id="prevFrameBtn" title="上一帧" disabled>⏮</button>
+            <button class="icon-btn primary" id="playPauseBtn" title="播放 / 暂停 (空格)" disabled>⏸</button>
+            <button class="icon-btn" id="nextFrameBtn" title="下一帧" disabled>⏭</button>
+          </div>
+          <div class="player-options">
+            <label class="toggle-inline" title="显示上一帧半透明残影，便于核对动作连贯性">
+              <input type="checkbox" id="onionSkinToggle" />
+              <span>洋葱皮</span>
+            </label>
+            <label class="toggle-inline" title="显示中心对齐参考线">
+              <input type="checkbox" id="guideLineToggle" />
+              <span>辅助线</span>
+            </label>
+            <label class="toggle-inline" title="关闭平滑插值，适合像素风序列帧放大防模糊">
+              <input type="checkbox" id="pixelArtToggle" />
+              <span>像素锐化</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel controls-panel">
+        <div class="controls-scroll">
+          <div class="control-group">
+            <h3>1. 序列帧切分</h3>
+            <div class="segmented" id="modeSegment">
+              <button class="seg-btn active" data-mode="auto-grid">智能网格</button>
+              <button class="seg-btn" data-mode="auto-island">自由框选</button>
+              <button class="seg-btn" data-mode="manual-grid">手动行列</button>
+            </div>
+
+            <div class="grid-inputs" id="manualGridControls">
+              <div class="field">
+                <label for="colsInput">列数 (Cols)</label>
+                <input type="number" id="colsInput" min="1" max="64" value="4" />
+              </div>
+              <div class="field">
+                <label for="rowsInput">行数 (Rows)</label>
+                <input type="number" id="rowsInput" min="1" max="64" value="3" />
+              </div>
+            </div>
+
+            <div class="field-row" id="islandMergeControl" style="display: none;">
+              <label for="mergeGapRange">
+                <span>邻近合并距离</span>
+                <strong id="mergeGapVal">12 px</strong>
+              </label>
+              <input type="range" id="mergeGapRange" min="0" max="40" value="12" />
+            </div>
+
+            <label class="toggle-inline">
+              <input type="checkbox" id="skipEmptyToggle" checked />
+              <span>自动跳过空白帧</span>
+            </label>
+          </div>
+
+          <div class="control-group">
+            <h3>2. 播放与对齐</h3>
+            <div class="field-row">
+              <label for="fpsRange">
+                <span>帧率 (FPS)</span>
+                <strong id="fpsVal">10 FPS · 100ms</strong>
+              </label>
+              <input type="range" id="fpsRange" min="1" max="30" value="10" />
+            </div>
+
+            <div class="field-row">
+              <label for="scaleRange">
+                <span>预览缩放</span>
+                <strong id="scaleVal">100%</strong>
+              </label>
+              <input type="range" id="scaleRange" min="25" max="300" step="25" value="100" />
+            </div>
+
+            <div class="two-col">
+              <div class="field">
+                <label for="playModeSelect">播放方式</label>
+                <select id="playModeSelect">
+                  <option value="forward">正向循环</option>
+                  <option value="reverse">倒放循环</option>
+                  <option value="pingpong">往复乒乓</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="alignModeSelect">帧对齐方式</label>
+                <select id="alignModeSelect">
+                  <option value="original">保持网格原位</option>
+                  <option value="bottom-center">底部居中对齐</option>
+                  <option value="center">几何居中对齐</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <h3>3. 背景抠图与导出</h3>
+            <label class="toggle-inline">
+              <input type="checkbox" id="chromaKeyToggle" />
+              <span>启用纯色背景抠图（适合非透明白底/绿底图）</span>
+            </label>
+
+            <div class="chroma-options" id="chromaOptions" style="display: none;">
+              <div class="two-col">
+                <div class="field">
+                  <label for="keyColorInput">抠除颜色</label>
+                  <div class="color-row">
+                    <input type="color" id="keyColorInput" value="#ffffff" />
+                    <button class="btn-xs" id="pickTopLeftBtn">取左上角色</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="toleranceRange">
+                    <span>容差</span>
+                    <strong id="toleranceVal">30</strong>
+                  </label>
+                  <input type="range" id="toleranceRange" min="1" max="120" value="30" />
+                </div>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="field">
+                <label for="exportBgSelect">导出背景</label>
+                <select id="exportBgSelect">
+                  <option value="transparent">透明背景 (GIF)</option>
+                  <option value="#ffffff">纯白背景</option>
+                  <option value="#000000">纯黑背景</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="exportScaleSelect">
+                  <span>导出尺寸</span>
+                  <strong id="exportSizeHint">-</strong>
+                </label>
+                <select id="exportScaleSelect">
+                  <option value="1">原始 1x</option>
+                  <option value="0.5">缩小 0.5x</option>
+                  <option value="2">放大 2x</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 视图 2：GIF 拆帧 & 拼序列帧图 -->
+  <main class="workspace" id="splitView" hidden>
+    <!-- 左侧：拆分出的单帧网格 -->
+    <section class="left-pane">
+      <div class="panel split-grid-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>GIF 拆解单帧列表</span>
+            <span class="badge" id="gifMetaBadge">未加载 GIF</span>
+          </div>
+          <div class="panel-tools">
+            <button class="btn-xs" id="splitSelectAllBtn" disabled>全选</button>
+            <button class="btn-xs" id="splitInvertBtn" disabled>反选</button>
+            <button class="btn-xs" id="splitKeepOddBtn" disabled title="每隔 1 帧保留，快速抽帧精简">抽帧(留一半)</button>
+          </div>
+        </div>
+
+        <div class="split-drop-area" id="gifDropZone">
+          <div class="empty-hint" id="gifEmptyHint">
+            <div class="empty-icon">✂️</div>
+            <p class="empty-title">拖拽 GIF 动图到这里拆帧，或点击上方打开</p>
+            <p class="empty-sub">本地解析每一帧画面与延迟，支持单帧 PNG 下载、ZIP 打包，或直接拼成透明序列帧大图</p>
+            <div class="empty-actions">
+              <label class="btn btn-primary" for="gifFileInput">📂 选择本地 GIF</label>
+              <button class="btn btn-secondary" id="splitFromCurrentBtn">⚡ 从当前动画生成测试 GIF 并拆帧</button>
+            </div>
+          </div>
+
+          <div class="split-frames-grid" id="splitFramesGrid" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧：拼图预览 + 导出设置 -->
+    <aside class="right-pane">
+      <div class="panel preview-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span id="splitPreviewTitle">拼合序列帧大图预览</span>
+            <span class="badge" id="sheetOutMetaBadge">0 × 0</span>
+          </div>
+          <div class="mini-tabs" id="splitPreviewTabs">
+            <button class="mini-tab active" data-preview="sheet">拼图</button>
+            <button class="mini-tab" data-preview="anim">动图</button>
+          </div>
+        </div>
+        <div class="preview-stage checkerboard" id="splitSheetStage">
+          <canvas id="splitSheetCanvas" width="320" height="200"></canvas>
+          <canvas id="splitAnimCanvas" width="320" height="200" hidden></canvas>
+        </div>
+      </div>
+
+      <div class="panel controls-panel">
+        <div class="controls-scroll">
+          <div class="control-group">
+            <h3>1. 序列帧拼图布局</h3>
+            <div class="two-col">
+              <div class="field">
+                <label for="splitColsMode">列数模式</label>
+                <select id="splitColsMode">
+                  <option value="auto">自动网格</option>
+                  <option value="row">单行横向排列</option>
+                  <option value="custom">自定义列数</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="splitColsInput">每行列数</label>
+                <input type="number" id="splitColsInput" min="1" max="64" value="4" disabled />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label for="splitPaddingRange">
+                <span>帧间距 (Padding)</span>
+                <strong id="splitPaddingVal">0 px</strong>
+              </label>
+              <input type="range" id="splitPaddingRange" min="0" max="32" value="0" />
+            </div>
+
+            <div class="field">
+              <label for="splitBgSelect">拼图背景</label>
+              <select id="splitBgSelect">
+                <option value="transparent">透明背景 (PNG)</option>
+                <option value="#ffffff">纯白背景</option>
+                <option value="#000000">纯黑背景</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <h3>2. 导出与联动</h3>
+            <div class="action-stack">
+              <button class="btn btn-primary" id="exportSheetPngBtn2" disabled>
+                🧩 下载序列帧大图 (PNG)
+              </button>
+              <button class="btn btn-secondary" id="exportFramesZipBtn2" disabled>
+                📦 打包下载选中单帧 (ZIP)
+              </button>
+              <button class="btn btn-outline" id="sendToSpriteEditorBtn" disabled>
+                🎞️ 发送到「序列帧 → 动图」编辑
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 进度提示条 -->
+  <div class="toast" id="toast" hidden>
+    <span id="toastMsg">处理中...</span>
+  </div>
+
+  <script src="gif-encoder.js"></script>
+  <script src="gif-decoder.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
