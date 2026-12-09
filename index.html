@@ -244,6 +244,11 @@
               </div>
             </div>
 
+            <div class="field">
+              <label for="exportFileNameInput">导出文件名（不含后缀）</label>
+              <input type="text" id="exportFileNameInput" placeholder="例如：hero_attack（留空自动命名）" />
+            </div>
+
             <div class="two-col">
               <div class="field">
                 <label for="exportBgSelect">导出背景</label>
@@ -362,6 +367,10 @@
 
           <div class="control-group">
             <h3>2. 导出与联动</h3>
+            <div class="field">
+              <label for="splitExportNameInput">导出文件名（不含后缀）</label>
+              <input type="text" id="splitExportNameInput" placeholder="例如：skill_effect（留空自动命名）" />
+            </div>
             <div class="action-stack">
               <button class="btn btn-primary" id="exportSheetPngBtn2" disabled>
                 🧩 下载序列帧大图 (PNG)

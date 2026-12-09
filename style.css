@@ -640,6 +640,7 @@ body {
 }
 
 .field input[type="number"],
+.field input[type="text"],
 .field select {
   width: 100%;
   padding: 6px 8px;
@@ -652,6 +653,7 @@ body {
 }
 
 .field input[type="number"]:focus,
+.field input[type="text"]:focus,
 .field select:focus {
   border-color: var(--accent);
 }

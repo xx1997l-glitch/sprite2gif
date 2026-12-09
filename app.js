@@ -58,6 +58,7 @@
     pickTopLeftBtn: document.getElementById('pickTopLeftBtn'),
     toleranceRange: document.getElementById('toleranceRange'),
     toleranceVal: document.getElementById('toleranceVal'),
+    exportFileNameInput: document.getElementById('exportFileNameInput'),
     exportBgSelect: document.getElementById('exportBgSelect'),
     exportScaleSelect: document.getElementById('exportScaleSelect'),
     exportSizeHint: document.getElementById('exportSizeHint'),
@@ -82,6 +83,7 @@
     splitPaddingRange: document.getElementById('splitPaddingRange'),
     splitPaddingVal: document.getElementById('splitPaddingVal'),
     splitBgSelect: document.getElementById('splitBgSelect'),
+    splitExportNameInput: document.getElementById('splitExportNameInput'),
     exportSheetPngBtn: document.getElementById('exportSheetPngBtn'),
     exportFramesZipBtn: document.getElementById('exportFramesZipBtn'),
     exportSheetPngBtn2: document.getElementById('exportSheetPngBtn2'),
@@ -160,6 +162,17 @@
 
   function rgbToHex(r, g, b) {
     return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  /** 清理文件名中的非法字符并去除扩展名 */
+  function sanitizeFileName(raw, fallback) {
+    const cleaned = String(raw || '')
+      .trim()
+      .replace(/\.[^/.]+$/, '')
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .replace(/^\.+|\.+$/g, '')
+      .trim();
+    return cleaned || fallback;
   }
 
   /** 将原图绘制到离屏画布，并根据需要执行纯色背景抠图 */
@@ -938,6 +951,10 @@
     const h = imgOrCanvas.naturalHeight || imgOrCanvas.height;
     els.imageMetaBadge.textContent = `${w} × ${h} px`;
 
+    // 自动根据源文件名填充默认导出名（用户可在导出前自由修改）
+    const autoBase = sanitizeFileName(label.replace(/\s*\(拆帧导入\)$/, ''), 'sprite-animation');
+    els.exportFileNameInput.value = autoBase;
+
     // 若新图片本身带有透明背景且此前开着纯色抠图，自动关闭以防误抠白色/浅色主体
     let autoDisabledChroma = false;
     if (state.chromaKey && detectImageHasAlpha(imgOrCanvas)) {
@@ -1084,7 +1101,8 @@
         throw new Error('未在 GIF 中解析到有效帧');
       }
 
-      splitState.fileName = baseName;
+      splitState.fileName = sanitizeFileName(baseName, 'gif-frames');
+      els.splitExportNameInput.value = splitState.fileName;
       splitState.width = decoded.width;
       splitState.height = decoded.height;
       splitState.frames = decoded.frames.map((f, idx) => ({
@@ -1210,8 +1228,9 @@
         e.stopPropagation();
         frame.canvas.toBlob((blob) => {
           if (blob) {
+            const base = sanitizeFileName(els.splitExportNameInput.value, splitState.fileName || 'gif-frames');
             const num = String(frame.index).padStart(3, '0');
-            triggerDownload(blob, `${splitState.fileName}_frame_${num}.png`);
+            triggerDownload(blob, `${base}_frame_${num}.png`);
           }
         }, 'image/png');
       });
@@ -1293,9 +1312,10 @@
     const selected = splitState.frames.filter((f) => f.selected);
     if (selected.length === 0) return;
     renderSplitSheetPreview();
+    const base = sanitizeFileName(els.splitExportNameInput.value, splitState.fileName || 'gif-frames');
     els.splitSheetCanvas.toBlob((blob) => {
       if (blob) {
-        triggerDownload(blob, `${splitState.fileName}_spritesheet_${selected.length}f.png`);
+        triggerDownload(blob, `${base}_spritesheet_${selected.length}f.png`);
         showToast('序列帧大图 PNG 导出成功！', 2400);
       } else {
         showToast('导出失败：拼图尺寸过大超出浏览器画布限制，请尝试减少帧数或改用自动网格', 3600);
@@ -1307,6 +1327,7 @@
     const selected = splitState.frames.filter((f) => f.selected);
     if (selected.length === 0) return;
 
+    const base = sanitizeFileName(els.splitExportNameInput.value, splitState.fileName || 'gif-frames');
     showToast(`正在打包 ${selected.length} 帧 PNG 为 ZIP...`);
     await new Promise((r) => setTimeout(r, 30));
 
@@ -1318,12 +1339,12 @@
         const buf = new Uint8Array(await blob.arrayBuffer());
         const num = String(i + 1).padStart(3, '0');
         files.push({
-          name: `${splitState.fileName}_frame_${num}.png`,
+          name: `${base}_frame_${num}.png`,
           data: buf,
         });
       }
       const zipBlob = window.SimpleGifDecoder.createZipBlob(files);
-      triggerDownload(zipBlob, `${splitState.fileName}_frames_${selected.length}f.zip`);
+      triggerDownload(zipBlob, `${base}_frames_${selected.length}f.zip`);
       showToast('逐帧 PNG 压缩包导出成功！', 2500);
     } catch (err) {
       console.error(err);
@@ -1368,8 +1389,9 @@
       els.playPauseBtn.textContent = '⏸';
 
       switchAppView('sprite');
+      const customName = sanitizeFileName(els.splitExportNameInput.value, splitState.fileName || 'gif-frames');
       // 直接同步传入离屏 Canvas，免去 toDataURL 编码开销与大体积限制
-      applyLoadedImageSource(offCanvas, `${splitState.fileName} (拆帧导入)`, { cols, rows });
+      applyLoadedImageSource(offCanvas, `${customName} (拆帧导入)`, { cols, rows });
     } catch (err) {
       console.error(err);
       showToast('发送到编辑器失败：' + err.message, 3200);
@@ -1424,8 +1446,12 @@
 
       const bytes = encoder.finish();
       const blob = new Blob([bytes], { type: 'image/gif' });
-      triggerDownload(blob, `sprite-animation-${seq.length}f-${state.fps}fps.gif`);
-      showToast('GIF 动图导出成功！', 2500);
+      const baseName = sanitizeFileName(
+        els.exportFileNameInput.value,
+        `sprite-animation-${seq.length}f-${state.fps}fps`
+      );
+      triggerDownload(blob, `${baseName}.gif`);
+      showToast(`已导出 ${baseName}.gif`, 2500);
     } catch (err) {
       console.error(err);
       showToast('GIF 导出失败：' + err.message, 3200);
@@ -1469,7 +1495,11 @@
     const donePromise = new Promise((resolve) => {
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: 'video/webm' });
-        triggerDownload(blob, `sprite-animation-${seq.length}f-${state.fps}fps.webm`);
+        const baseName = sanitizeFileName(
+          els.exportFileNameInput.value,
+          `sprite-animation-${seq.length}f-${state.fps}fps`
+        );
+        triggerDownload(blob, `${baseName}.webm`);
         resolve();
       };
     });
