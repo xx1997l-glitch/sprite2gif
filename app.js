@@ -12,7 +12,6 @@
     splitView: document.getElementById('splitView'),
 
     fileInput: document.getElementById('fileInput'),
-    loadSampleBtn: document.getElementById('loadSampleBtn'),
     exportGifBtn: document.getElementById('exportGifBtn'),
     exportWebmBtn: document.getElementById('exportWebmBtn'),
     dropZone: document.getElementById('dropZone'),
@@ -1500,22 +1499,13 @@
   // ---------- 事件绑定 ----------
 
   function bindEvents() {
-    // 文件选择与示例加载
+    // 文件选择
     els.fileInput.addEventListener('change', (e) => {
       if (e.target.files && e.target.files[0]) {
         loadFile(e.target.files[0]);
         e.target.value = '';
       }
     });
-
-    const handleLoadSample = () => {
-      if (location.protocol === 'file:') {
-        showToast('本地双击打开模式受浏览器安全限制，请直接点击「打开序列帧图」选择 sample-sprite.png', 3600);
-        return;
-      }
-      loadImageFromSrc('sample-sprite.png', '示例序列帧');
-    };
-    els.loadSampleBtn.addEventListener('click', handleLoadSample);
 
     // 拖拽上传
     ['dragenter', 'dragover'].forEach((evt) => {
@@ -1664,13 +1654,22 @@
       renderSheetCanvas();
     });
 
-    // 空格键快捷播放/暂停
+    // 空格键快捷播放/暂停（捕获阶段拦截，避免被已聚焦的按钮重复触发或占用）
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'SELECT') {
-        e.preventDefault();
-        if (!els.playPauseBtn.disabled) els.playPauseBtn.click();
+      if (e.code !== 'Space' || e.repeat) return;
+      if (els.spriteView.hidden) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (els.playPauseBtn.disabled) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+        document.activeElement.blur();
       }
-    });
+      state.isPlaying = !state.isPlaying;
+      els.playPauseBtn.textContent = state.isPlaying ? '⏸' : '▶';
+    }, true);
 
     els.onionSkinToggle.addEventListener('change', (e) => {
       state.onionSkin = e.target.checked;
@@ -1924,9 +1923,4 @@
   // 初始化入口
   bindEvents();
   requestAnimationFrame(animationLoop);
-
-  // 若通过 HTTP 服务打开，自动尝试加载同目录示例图方便直接体验
-  if (location.protocol.startsWith('http')) {
-    loadImageFromSrc('sample-sprite.png', '示例序列帧');
-  }
 })();
