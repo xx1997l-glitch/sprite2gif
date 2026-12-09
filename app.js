@@ -932,51 +932,53 @@
     return false;
   }
 
+  function applyLoadedImageSource(imgOrCanvas, label = '已加载', presetGrid = null) {
+    state.sourceImage = imgOrCanvas;
+    const w = imgOrCanvas.naturalWidth || imgOrCanvas.width;
+    const h = imgOrCanvas.naturalHeight || imgOrCanvas.height;
+    els.imageMetaBadge.textContent = `${w} × ${h} px`;
+
+    // 若新图片本身带有透明背景且此前开着纯色抠图，自动关闭以防误抠白色/浅色主体
+    let autoDisabledChroma = false;
+    if (state.chromaKey && detectImageHasAlpha(imgOrCanvas)) {
+      state.chromaKey = false;
+      els.chromaKeyToggle.checked = false;
+      els.chromaOptions.style.display = 'none';
+      autoDisabledChroma = true;
+    }
+
+    if (presetGrid && presetGrid.cols > 0 && presetGrid.rows > 0) {
+      // 来自 GIF 拆帧等已知精确行列的场景，直接按精确网格切分，避免不透明实底图被误判为 1×1
+      state.mode = 'manual-grid';
+      state.cols = presetGrid.cols;
+      state.rows = presetGrid.rows;
+      els.colsInput.value = state.cols;
+      els.rowsInput.value = state.rows;
+      els.manualGridControls.style.display = 'grid';
+      els.islandMergeControl.style.display = 'none';
+      els.modeSegment.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mode === 'manual-grid');
+      });
+      state.alignMode = 'original';
+      els.alignModeSelect.value = 'original';
+      state.autoSwitchedAlign = false;
+      runSlicing(false);
+    } else {
+      runSlicing(true);
+    }
+
+    const extra = autoDisabledChroma ? '（检测到透明图，已自动关闭纯色抠图）' : '';
+    showToast(`已识别出 ${state.frames.length} 帧动画（${label}）${extra}`, 2800);
+  }
+
   function loadImageFromSrc(src, label = '已加载', presetGrid = null) {
     const img = new Image();
     if (location.protocol.startsWith('http') && !src.startsWith('data:')) {
       img.crossOrigin = 'anonymous';
     }
-    img.onload = () => {
-      state.sourceImage = img;
-      const w = img.naturalWidth || img.width;
-      const h = img.naturalHeight || img.height;
-      els.imageMetaBadge.textContent = `${w} × ${h} px`;
-
-      // 若新图片本身带有透明背景且此前开着纯色抠图，自动关闭以防误抠白色/浅色主体
-      let autoDisabledChroma = false;
-      if (state.chromaKey && detectImageHasAlpha(img)) {
-        state.chromaKey = false;
-        els.chromaKeyToggle.checked = false;
-        els.chromaOptions.style.display = 'none';
-        autoDisabledChroma = true;
-      }
-
-      if (presetGrid && presetGrid.cols > 0 && presetGrid.rows > 0) {
-        // 来自 GIF 拆帧等已知精确行列的场景，直接按精确网格切分，避免不透明实底图被误判为 1×1
-        state.mode = 'manual-grid';
-        state.cols = presetGrid.cols;
-        state.rows = presetGrid.rows;
-        els.colsInput.value = state.cols;
-        els.rowsInput.value = state.rows;
-        els.manualGridControls.style.display = 'grid';
-        els.islandMergeControl.style.display = 'none';
-        els.modeSegment.querySelectorAll('.seg-btn').forEach((b) => {
-          b.classList.toggle('active', b.dataset.mode === 'manual-grid');
-        });
-        state.alignMode = 'original';
-        els.alignModeSelect.value = 'original';
-        state.autoSwitchedAlign = false;
-        runSlicing(false);
-      } else {
-        runSlicing(true);
-      }
-
-      const extra = autoDisabledChroma ? '（检测到透明图，已自动关闭纯色抠图）' : '';
-      showToast(`已识别出 ${state.frames.length} 帧动画（${label}）${extra}`, 2800);
-    };
+    img.onload = () => applyLoadedImageSource(img, label, presetGrid);
     img.onerror = () => {
-      showToast('图片加载失败，请通过上方按钮手动选择本地图片', 3200);
+      showToast('图片加载失败，请重试或选择其他图片文件', 3200);
     };
     img.src = src;
   }
@@ -1095,7 +1097,7 @@
       const totalMs = splitState.frames.reduce((s, f) => s + f.delayMs, 0);
       splitState.avgFps = Math.max(
         1,
-        Math.min(30, Math.round(1000 / Math.max(16, totalMs / splitState.frames.length)))
+        Math.min(60, Math.round(1000 / Math.max(16, totalMs / splitState.frames.length)))
       );
 
       renderSplitFramesGrid();
@@ -1185,9 +1187,11 @@
       checkBadge.textContent = frame.selected ? '✓' : '';
 
       const thumbCanvas = document.createElement('canvas');
-      thumbCanvas.width = frame.canvas.width;
-      thumbCanvas.height = frame.canvas.height;
-      thumbCanvas.getContext('2d').drawImage(frame.canvas, 0, 0);
+      const maxThumb = 140;
+      const tScale = Math.min(1, maxThumb / Math.max(frame.canvas.width, frame.canvas.height));
+      thumbCanvas.width = Math.max(1, Math.round(frame.canvas.width * tScale));
+      thumbCanvas.height = Math.max(1, Math.round(frame.canvas.height * tScale));
+      thumbCanvas.getContext('2d').drawImage(frame.canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
 
       thumbWrap.appendChild(checkBadge);
       thumbWrap.appendChild(thumbCanvas);
@@ -1293,6 +1297,8 @@
       if (blob) {
         triggerDownload(blob, `${splitState.fileName}_spritesheet_${selected.length}f.png`);
         showToast('序列帧大图 PNG 导出成功！', 2400);
+      } else {
+        showToast('导出失败：拼图尺寸过大超出浏览器画布限制，请尝试减少帧数或改用自动网格', 3600);
       }
     }, 'image/png');
   }
@@ -1327,38 +1333,47 @@
 
   function sendSplitSheetToEditor() {
     const selected = splitState.frames.filter((f) => f.selected);
-    if (selected.length === 0) return;
-
-    // 计算当前精确行列数，传给序列帧编辑器，防止不透明实底 GIF 拼图被误判为 1×1
-    let cols = 1;
-    if (splitState.colsMode === 'row') {
-      cols = selected.length;
-    } else if (splitState.colsMode === 'custom') {
-      cols = Math.max(1, Math.min(selected.length, splitState.customCols));
-    } else {
-      cols = Math.ceil(Math.sqrt(selected.length));
+    if (selected.length === 0) {
+      showToast('请先至少勾选 1 帧再发送', 2200);
+      return;
     }
-    const rows = Math.ceil(selected.length / cols);
 
-    // 临时使用无间距 + 透明背景拼合，确保无损透明传入序列帧编辑器
-    const prevPad = splitState.padding;
-    const prevBg = splitState.bg;
-    splitState.padding = 0;
-    splitState.bg = 'transparent';
-    renderSplitSheetPreview();
-    const dataUrl = els.splitSheetCanvas.toDataURL('image/png');
-    splitState.padding = prevPad;
-    splitState.bg = prevBg;
-    renderSplitSheetPreview();
+    try {
+      // 始终按接近正方形的紧凑网格拼合到独立离屏画布，避免「单行横向」超出浏览器画布最大宽度上限
+      const cols = Math.ceil(Math.sqrt(selected.length));
+      const rows = Math.ceil(selected.length / cols);
+      const fw = splitState.width;
+      const fh = splitState.height;
+      const outW = cols * fw;
+      const outH = rows * fh;
 
-    state.fps = splitState.avgFps;
-    els.fpsRange.value = state.fps;
-    state.isPlaying = true;
-    els.playPauseBtn.textContent = '⏸';
-    updateTimingAndExportMeta();
+      if (outW > 16384 || outH > 16384) {
+        showToast(`拼合尺寸过大（${outW}×${outH}），请先使用「抽帧」减少帧数后再发送`, 3600);
+        return;
+      }
 
-    switchAppView('sprite');
-    loadImageFromSrc(dataUrl, `${splitState.fileName} (拆帧导入)`, { cols, rows });
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = outW;
+      offCanvas.height = outH;
+      const offCtx = offCanvas.getContext('2d');
+      selected.forEach((frame, idx) => {
+        const c = idx % cols;
+        const r = Math.floor(idx / cols);
+        offCtx.drawImage(frame.canvas, c * fw, r * fh);
+      });
+
+      state.fps = Math.max(1, Math.min(60, splitState.avgFps || 10));
+      els.fpsRange.value = state.fps;
+      state.isPlaying = true;
+      els.playPauseBtn.textContent = '⏸';
+
+      switchAppView('sprite');
+      // 直接同步传入离屏 Canvas，免去 toDataURL 编码开销与大体积限制
+      applyLoadedImageSource(offCanvas, `${splitState.fileName} (拆帧导入)`, { cols, rows });
+    } catch (err) {
+      console.error(err);
+      showToast('发送到编辑器失败：' + err.message, 3200);
+    }
   }
 
   // ---------- 导出功能 ----------
